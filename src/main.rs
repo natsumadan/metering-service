@@ -1,8 +1,8 @@
 mod config;
 mod error;
 mod modules;
+mod openapi;
 mod state;
-
 use axum::{Json, Router, routing::get};
 use config::AppConfig;
 use dotenvy::dotenv;
@@ -16,6 +16,10 @@ use tower_http::{
     trace::TraceLayer,
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
+
+use crate::openapi::ApiDoc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -48,6 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(health))
         .route("/hello", get(hello))
         .nest("/v1/entitlements", modules::entitlements::router())
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state);
