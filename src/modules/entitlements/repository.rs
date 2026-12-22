@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Transaction, pool, query};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 fn hash_payload<T: Serialize>(payload: &T) -> Result<String, AppError> {

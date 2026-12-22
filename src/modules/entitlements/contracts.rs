@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReservationStatus {
     Reserved,
@@ -33,14 +34,14 @@ impl ReservationStatus {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct CheckEntitlementRequest {
     pub tenant_id: Uuid,
     pub feature_key: String,
     pub estimated_credits: Decimal,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct CheckEntitlementResponse {
     pub allowed: bool,
     pub available_credits: Decimal,
@@ -48,7 +49,7 @@ pub struct CheckEntitlementResponse {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct ReservedCreditRequest {
     pub tenant_id: Uuid,
     pub reservation_id: Option<Uuid>,
@@ -57,7 +58,7 @@ pub struct ReservedCreditRequest {
     pub ttl_seconds: Option<u64>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct ReservationResponse {
     pub reservation_id: Uuid,
     pub tenant_id: Uuid,
@@ -70,14 +71,14 @@ pub struct ReservationResponse {
     pub expires_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct SettleCreditRequest {
     pub tenant_id: Uuid,
     pub reservation_id: Uuid,
     pub actual_credits: Decimal,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct ReleaseCreditRequest {
     pub tenant_id: Uuid,
     pub reservation_id: Uuid,
