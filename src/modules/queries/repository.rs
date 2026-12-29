@@ -11,7 +11,7 @@ pub async fn get_queue_summary(pool: &PgPool) -> Result<QueueSummary, sqlx::Erro
             COUNT(*) FILTER (WHERE status = 'PROCESSING') AS processing,
             COUNT(*) FILTER (WHERE status = 'PROCESSED')  AS processed,
             COUNT(*) FILTER (WHERE status = 'FAILED')     AS failed,
-            EXTRACT(EPOCH FROM (NOW() - MIN(created_at) FILTER (WHERE status = 'PENDING')))
+            EXTRACT(EPOCH FROM (NOW() - MIN(created_at) FILTER (WHERE status = 'PENDING')))::DOUBLE PRECISION
                 AS oldest_pending_age_secs
         FROM outbox_events
         "#,
