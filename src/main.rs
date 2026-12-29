@@ -3,6 +3,8 @@ mod error;
 mod modules;
 mod openapi;
 mod state;
+use crate::modules::queries::routes as query_routes;
+use crate::openapi::ApiDoc;
 use axum::{Json, Router, routing::get};
 use config::AppConfig;
 use dotenvy::dotenv;
@@ -11,6 +13,7 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use state::AppState;
 use tokio::net::TcpListener;
+use tower_http::services::ServeDir;
 use tower_http::{
     cors::{Any, CorsLayer},
     trace::TraceLayer,
@@ -18,8 +21,6 @@ use tower_http::{
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
-
-use crate::openapi::ApiDoc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -51,6 +52,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/health", get(health))
         .route("/hello", get(hello))
+        .route(
+            "/v1/queries/queue-summary",
+            get(query_routes::queue_summary),
+        )
+        .route("/v1/queries/events", get(query_routes::list_events))
+        .route(
+            "/v1/queries/billing-batches",
+            get(query_routes::list_billing_batches),
+        )
+        .nest_service("/ui", ServeDir::new("ui"))
         .nest("/v1/entitlements", modules::entitlements::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .layer(TraceLayer::new_for_http())

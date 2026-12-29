@@ -147,7 +147,7 @@ pub async fn reserve_credits(
 
     let wallet: Option<(Uuid, Decimal, Decimal, Decimal)> = sqlx::query_as(
         r#"
-        SELECT id, available_credits, reserve_credits, overdraft_limit
+        SELECT id, available_credits, reserved_credits, overdraft_limit
         FROM wallets
         WHERE tenant_id = $1
         FOR UPDATE

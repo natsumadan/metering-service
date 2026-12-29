@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Metering Ops Console</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: dark; }
+    body { margin: 0; padding: 24px; background: #0f1115; color: #e6e9ef; }
+    .grid { display: grid; gap: 16px; max-width: 1200px; margin: 0 auto; }
+    .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .card { background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 16px; }
+    .kpi-label { font-size: 12px; color: #9aa3b2; text-transform: uppercase; }
+    .kpi-val { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, button { padding: 8px 12px; border-radius: 8px; border: 1px solid #323948; background: #0f1115; color: #e6e9ef; }
+    button { background: #2563eb; border-color: #2563eb; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #222733; border-color: #353d4d; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #242934; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #252b38; }
+    .err { color: #f87171; }
+    .ok { color: #4ade80; }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <div class="row" style="justify-content: space-between;">
+      <h1 style="margin: 0; font-size: 20px;">Metering Ops Console</h1>
+      <div class="row">
+        <input id="tenantId" class="mono" style="width: 310px;" placeholder="tenant_id (UUID)" />
+        <button class="secondary" onclick="refreshAll()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="card"><div class="kpi-label">Pending</div><div id="kpiPending" class="kpi-val">-</div></div>
+      <div class="card"><div class="kpi-label">Processing</div><div id="kpiProcessing" class="kpi-val">-</div></div>
+      <div class="card"><div class="kpi-label">Processed</div><div id="kpiProcessed" class="kpi-val">-</div></div>
+      <div class="card"><div class="kpi-label">Failed</div><div id="kpiFailed" class="kpi-val">-</div></div>
+      <div class="card"><div class="kpi-label">Oldest Lag (s)</div><div id="kpiLag" class="kpi-val">-</div></div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin: 0 0 12px; font-size: 15px;">Simulate Event / Replay / 409 Conflict</h2>
+      <div class="row">
+        <input id="idemKey" class="mono" style="width: 240px;" placeholder="Idempotency-Key" />
+        <input id="metricKey" class="mono" style="width: 150px;" value="llm.tokens" />
+        <input id="quantity" class="mono" style="width: 110px;" value="120" />
+        <button onclick="sendEvent()">POST /v1/events</button>
+        <span id="simResult" class="mono"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin: 0 0 12px; font-size: 15px;">Event Audit Trail</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Event ID</th><th>Idempotency Key</th><th>Metric</th><th>Qty</th>
+            <th>Outbox</th><th>Attempts</th><th>Ledger</th><th>Batch</th><th>Error</th>
+          </tr>
+        </thead>
+        <tbody id="eventsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin: 0 0 12px; font-size: 15px;">Billing Sync Batches</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Batch ID</th><th>Provider</th><th>Window</th><th>Entries</th>
+            <th>Total Amt</th><th>Status</th><th>External ID</th>
+          </tr>
+        </thead>
+        <tbody id="batchesBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const tenantInput = document.getElementById("tenantId");
+    const idemInput = document.getElementById("idemKey");
+    tenantInput.value = localStorage.getItem("metering_tenant_id") || "";
+    idemInput.value = "evt-" + crypto.randomUUID().slice(0, 8);
+
+    async function refreshAll() {
+      const tenantId = tenantInput.value.trim();
+      if (tenantId) localStorage.setItem("metering_tenant_id", tenantId);
+
+      const sumRes = await fetch("/v1/queries/queue-summary");
+      if (sumRes.ok) {
+        const s = await sumRes.json();
+        kpiPending.textContent = s.pending;
+        kpiProcessing.textContent = s.processing;
+        kpiProcessed.textContent = s.processed;
+        kpiFailed.textContent = s.failed;
+        kpiLag.textContent = s.oldest_pending_age_secs == null ? "0" : s.oldest_pending_age_secs.toFixed(1);
+      }
+      if (!tenantId) return;
+
+      const [evRes, bRes] = await Promise.all([
+        fetch(`/v1/queries/events?tenant_id=${encodeURIComponent(tenantId)}&limit=50`),
+        fetch(`/v1/queries/billing-batches?tenant_id=${encodeURIComponent(tenantId)}`),
+      ]);
+
+      if (evRes.ok) {
+        const rows = await evRes.json();
+        eventsBody.innerHTML = rows.map(r => `
+          <tr>
+            <td class="mono">${r.event_id.slice(0, 8)}…</td>
+            <td class="mono">${r.idempotency_key}</td>
+            <td class="mono">${r.metric_key}</td>
+            <td class="mono">${r.quantity}</td>
+            <td><span class="badge">${r.outbox_status ?? "-"}</span></td>
+            <td class="mono">${r.outbox_attempts ?? 0}</td>
+            <td class="mono">${r.ledger_amount ?? "-"}</td>
+            <td class="mono">${r.synced_batch_id ? r.synced_batch_id.slice(0, 8) + "…" : "-"}</td>
+            <td class="mono err">${r.outbox_last_error ?? ""}</td>
+          </tr>
+        `).join("");
+      }
+
+      if (bRes.ok) {
+        const batches = await bRes.json();
+        batchesBody.innerHTML = batches.map(b => `
+          <tr>
+            <td class="mono">${b.id.slice(0, 8)}…</td>
+            <td>${b.provider}</td>
+            <td class="mono">${b.period_start.slice(0, 16)}</td>
+            <td class="mono">${b.entry_count}</td>
+            <td class="mono">${b.total_amount} ${b.currency}</td>
+            <td><span class="badge">${b.status}</span></td>
+            <td class="mono">${b.provider_batch_id ?? "-"}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function sendEvent() {
+      const tenant_id = tenantInput.value.trim();
+      const key = idemInput.value.trim();
+      const res = await fetch("/v1/events", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify({
+          tenant_id,
+          metric_key: metricKey.value.trim(),
+          quantity: quantity.value.trim(),
+          event_timestamp: new Date().toISOString(),
+          payload: { source: "ops-ui" },
+        }),
+      });
+      const text = await res.text();
+      simResult.className = "mono " + (res.ok ? "ok" : "err");
+      simResult.textContent = `HTTP ${res.status}: ${text.slice(0, 120)}`;
+      await refreshAll();
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 3000);
+  </script>
+</body>
+</html>
